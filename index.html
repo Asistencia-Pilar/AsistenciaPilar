@@ -73,6 +73,7 @@
     font-size:17px;background:#fff;color:var(--ink);outline:none;
   }
   .search-icon{position:absolute;left:14px;top:50%;transform:translateY(-50%);opacity:.55;}
+  .dir-back{margin-top:12px;background:none;border:none;color:#fff;font-weight:700;font-size:14px;padding:0;cursor:pointer;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000;}
   .filter-row{margin-top:10px;display:flex;align-items:center;gap:8px;}
   .filter-label{font-size:11px;color:#c9d4e4;flex:none;}
   #siervoFilterSelect{
@@ -500,6 +501,8 @@
       </button>
       </div>
     </div>
+    <div id="dirSearchBox" style="display:none;">
+    <button type="button" class="dir-back" id="exitDirBtn">&#8249; Volver al inicio</button>
     <div class="search-wrap">
       <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#1c2430" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></svg>
       <input id="searchInput" type="text" placeholder="Buscar por nombre o apellido…" autocomplete="off" autocorrect="off" spellcheck="false">
@@ -509,6 +512,7 @@
       <select id="siervoFilterSelect">
         <option value="">Todos</option>
       </select>
+    </div>
     </div>
     <div class="status-line"><span class="dot"></span><span id="syncLabel">Sin sincronizar todavía</span></div>
   </header>
@@ -805,6 +809,7 @@
     query: '',
     history: [],
     siervoFilter: '',
+    dirMode: false,
     grupoFilter: '',
     selectedPersonId: null
   };
@@ -1813,6 +1818,8 @@
     if (openEntry){ openEntryOverlay('general'); return; }
     var openEntryJuv = e.target.closest('#openEntryJuventudBtn');
     if (openEntryJuv){ document.getElementById('juvMenuOverlay').classList.add('show'); return; }
+    var openDir = e.target.closest('#openDirBtn');
+    if (openDir){ setDirMode_(true); return; }
     var openStats = e.target.closest('#openStatsBtn');
     if (openStats){ openStatsOverlay(); return; }
     var openVae = e.target.closest('#openVaeBtn');
@@ -2677,6 +2684,7 @@
     clip: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2"/><path d="M9 3m0 2a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v0a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z"/><path d="M9 14l2 2l4 -4"/></svg>',
     chart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M15 9a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M9 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M4 20h14"/></svg>',
     house: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12l-9 -9l-9 9h2v7a2 2 0 0 0 2 2h6"/><path d="M9 21v-6a2 2 0 0 1 2 -2h2c.39 0 .754 .112 1.061 .304"/><path d="M19 21.5l2.518 -2.58a1.74 1.74 0 0 0 0 -2.413a1.627 1.627 0 0 0 -2.346 0l-.168 .172l-.168 -.172a1.627 1.627 0 0 0 -2.346 0a1.74 1.74 0 0 0 0 2.412l2.51 2.59z"/></svg>',
+    book: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6v12a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2z"/><path d="M10 16h6"/><path d="M13 11m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M4 8h3"/><path d="M4 12h3"/><path d="M4 16h3"/></svg>',
     users: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/><path d="M21 21v-2a4 4 0 0 0 -3 -3.85"/></svg>'
   };
 
@@ -2767,13 +2775,20 @@
       return;
     }
 
-    if (!state.query){
+    if (state.dirMode && !state.query){
       countLine.textContent = state.data.length + ' almas en el directorio · escribí para buscar';
+      container.innerHTML = '<div class="empty"><b>Directorio direcciones</b>Buscá por nombre o apellido, o filtrá por siervo responsable.</div>';
+      return;
+    }
+
+    if (!state.dirMode){
+      countLine.textContent = state.data.length + ' almas en el directorio';
       container.innerHTML = '<div class="home-tiles">' +
           '<button type="button" class="home-tile primary" id="openEntryBtn">' + HOME_ICONS_.clip + '<span>Asistencia<br>Comunidad</span></button>' +
           '<button type="button" class="home-tile" id="openStatsBtn">' + HOME_ICONS_.chart + '<span>Estadísticas<br>Comunidad</span></button>' +
           '<button type="button" class="home-tile" id="openVaeBtn">' + HOME_ICONS_.house + '<span>VAE</span></button>' +
           '<button type="button" class="home-tile" id="openEntryJuventudBtn">' + HOME_ICONS_.users + '<span>Juventud</span></button>' +
+          '<button type="button" class="home-tile" id="openDirBtn" style="grid-column:1/-1;">' + HOME_ICONS_.book + '<span>Directorio direcciones</span></button>' +
         '</div>' +
         renderActiveDateTotal() + renderBirthdaysCard() + renderCongregationSummary() + renderYearSummary();
       return;
@@ -2795,6 +2810,20 @@
 
     container.innerHTML = matches.map(cardHtml).join('');
   }
+
+  function setDirMode_(on){
+    state.dirMode = !!on;
+    document.getElementById('dirSearchBox').style.display = on ? '' : 'none';
+    if (!on){
+      state.query = ''; state.siervoFilter = ''; state.grupoFilter = ''; state.selectedPersonId = null;
+      document.getElementById('searchInput').value = '';
+      document.getElementById('siervoFilterSelect').value = '';
+    }
+    renderResults();
+    if (on) setTimeout(function(){ document.getElementById('searchInput').focus(); }, 50);
+    window.scrollTo(0, 0);
+  }
+  document.getElementById('exitDirBtn').addEventListener('click', function(){ setDirMode_(false); });
 
   function populateSiervoFilter(){
     var select = document.getElementById('siervoFilterSelect');
