@@ -3391,8 +3391,21 @@
       var entries = parseGrupoCSV(text);
       var byKey = {};
       entries.forEach(function(en){ byKey[grupoKey(en.apellido, en.nombre)] = en; });
+      // Respaldo: si el apellido no coincide exacto (ej. "Rocha" vs "Rocha do Nascimento"),
+      // se compara primera palabra del apellido + primera del nombre, solo si es coincidencia única.
+      function looseKey(ap, no){ return firstWord(ap) + '|' + firstWord(no); }
+      var looseCount = {}, looseEntry = {}, dirLoose = {};
+      entries.forEach(function(en){
+        var k = looseKey(en.apellido, en.nombre);
+        looseCount[k] = (looseCount[k] || 0) + 1; looseEntry[k] = en;
+      });
+      state.data.forEach(function(p){ var k = looseKey(p.apellido, p.nombre); dirLoose[k] = (dirLoose[k] || 0) + 1; });
       state.data.forEach(function(p){
         var match = byKey[grupoKey(p.apellido, p.nombre)];
+        if (!match){
+          var lk = looseKey(p.apellido, p.nombre);
+          if (looseCount[lk] === 1 && dirLoose[lk] === 1) match = looseEntry[lk];
+        }
         p.grupoFamiliar = match ? (match.grupoFamiliar || '') : (p.grupoFamiliar || '');
         p.estadoAsistencia = match ? (match.estado || '') : (p.estadoAsistencia || '');
         p.siervoResponsable = match ? (match.siervo || '') : (p.siervoResponsable || '');
@@ -3420,8 +3433,21 @@
       var entries = parseAsistenciaCSV(text);
       var byKey = {};
       entries.forEach(function(en){ byKey[grupoKey(en.apellido, en.nombre)] = en; });
+      // Respaldo: si el apellido no coincide exacto (ej. "Rocha" vs "Rocha do Nascimento"),
+      // se compara primera palabra del apellido + primera del nombre, solo si es coincidencia única.
+      function looseKey(ap, no){ return firstWord(ap) + '|' + firstWord(no); }
+      var looseCount = {}, looseEntry = {}, dirLoose = {};
+      entries.forEach(function(en){
+        var k = looseKey(en.apellido, en.nombre);
+        looseCount[k] = (looseCount[k] || 0) + 1; looseEntry[k] = en;
+      });
+      state.data.forEach(function(p){ var k = looseKey(p.apellido, p.nombre); dirLoose[k] = (dirLoose[k] || 0) + 1; });
       state.data.forEach(function(p){
         var match = byKey[grupoKey(p.apellido, p.nombre)];
+        if (!match){
+          var lk = looseKey(p.apellido, p.nombre);
+          if (looseCount[lk] === 1 && dirLoose[lk] === 1) match = looseEntry[lk];
+        }
         p.asistenciaHistorial = match ? (match.historial || '') : (p.asistenciaHistorial || '');
       });
       localStorage.setItem(LS_DATA, JSON.stringify(state.data));
