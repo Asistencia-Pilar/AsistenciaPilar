@@ -252,6 +252,7 @@
   .entry-person-row{margin-bottom:14px;}
   .entry-person-name{margin:0 0 6px;font-size:13.5px;font-weight:600;color:var(--ink);}
   .entry-chips-row{display:flex;flex-wrap:wrap;gap:6px;}
+  .nov-add{background:#fff!important;border:1px solid var(--navy)!important;color:var(--navy)!important;font-weight:700;padding:8px 12px;border-radius:20px;cursor:pointer;}
   .entry-chip{
     padding:6px 11px;border-radius:20px;background:var(--paper);color:var(--ink-soft);
     font-size:12px;font-weight:600;border:1.5px solid transparent;cursor:pointer;font-family:inherit;
@@ -620,6 +621,16 @@
     <div id="entryVisitaInfo" class="vae-sel-card" style="display:none;"></div>
     <div id="entryComunidadInfo" class="vae-sel-card" style="display:none;"></div>
 
+    <div class="field-block" id="entryNovBlock">
+      <label>Novedades de la fecha</label>
+      <div class="entry-chips-row" id="entryNovBtns">
+        <button type="button" class="entry-chip nov-add" data-tipo="1ª vez">+ 1ª vez</button>
+        <button type="button" class="entry-chip nov-add" data-tipo="AN">+ AN (Alma nueva)</button>
+        <button type="button" class="entry-chip nov-add" data-tipo="Retornó">+ Retornó</button>
+      </div>
+      <div id="entryNovList" style="margin-top:8px;"></div>
+    </div>
+
     <div class="field-block" id="entryTipoBlock">
       <label>Tipo de SD</label>
       <div id="entryTipoChips" class="entry-chips-row"></div>
@@ -738,6 +749,31 @@
   </div>
 </div>
 
+<div class="overlay" id="asisStatsOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2>Estadísticas de asistencia</h2>
+    <p class="help-text" style="margin:0 0 10px;">Presentes por mes (mayores + menores), variación mes a mes y novedades: 1ª vez, AN y Retornaron.</p>
+    <div style="display:flex;gap:8px;margin-bottom:8px;">
+      <select id="asisActSelect" style="flex:1;min-width:0;">
+        <option value="all">Todas las actividades</option>
+        <option value="0">Domingo</option>
+        <option value="3">Miércoles</option>
+        <option value="other">Otros días</option>
+      </select>
+      <select id="asisPerSelect" style="flex:1;min-width:0;">
+        <option value="12">Últimos 12 meses</option>
+        <option value="year">Este año</option>
+        <option value="prev">Año anterior</option>
+      </select>
+    </div>
+    <div id="asisStatsBody"></div>
+    <div class="divider"></div>
+    <button class="btn btn-primary" id="asisStatsSendBtn">Enviar por mail</button>
+    <button class="btn btn-outline" id="asisStatsCloseBtn" style="margin-top:10px;">Cerrar</button>
+  </div>
+</div>
+
 <div class="overlay" id="statsOverlay">
   <div class="sheet">
     <div class="sheet-handle"></div>
@@ -776,6 +812,20 @@
     <p id="visitaFormMsg" class="help-text" style="color:var(--danger);display:none;margin-top:8px;"></p>
     <div class="divider"></div>
     <button class="btn btn-primary" id="visitaSaveBtn">Continuar</button>
+  </div>
+</div>
+
+<div class="overlay" id="novFormOverlay">
+  <div class="sheet" style="max-width:360px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+      <h2 id="novFormTitle" style="margin:0;font-size:18px;">1ª vez</h2>
+      <button type="button" id="novCloseBtn" aria-label="Cerrar" style="border:none;background:transparent;font-size:26px;line-height:1;color:var(--ink-soft);cursor:pointer;padding:4px 8px;">&times;</button>
+    </div>
+    <p class="help-text" style="margin:8px 0;">Escribí el nombre o un comentario.</p>
+    <input type="text" id="novDetalleInput" maxlength="120" placeholder="Nombre o comentario" autocomplete="off" style="display:block;width:100%;box-sizing:border-box;">
+    <p id="novFormMsg" class="help-text" style="color:var(--danger);display:none;margin-top:8px;"></p>
+    <div class="divider"></div>
+    <button class="btn btn-primary" id="novSaveBtn">Agregar</button>
   </div>
 </div>
 
@@ -1818,6 +1868,8 @@
     if (openEntry){ openEntryOverlay('general'); return; }
     var openEntryJuv = e.target.closest('#openEntryJuventudBtn');
     if (openEntryJuv){ document.getElementById('juvMenuOverlay').classList.add('show'); return; }
+    var openAsisStats = e.target.closest('#openAsisStatsBtn');
+    if (openAsisStats){ openAsisStats_(); return; }
     var openDir = e.target.closest('#openDirBtn');
     if (openDir){ setDirMode_(true); return; }
     var openStats = e.target.closest('#openStatsBtn');
@@ -1893,6 +1945,177 @@
   var lastJuvPayload = null;
   var lastVaePayload = null;
   var lastVaeStatus = null;
+
+  // ---------- Estadísticas de asistencia (presentes + 1ª vez / AN / Retornaron) ----------
+  var LS_NOV = 'directorio_novedades';
+  var novData = [];
+  try { novData = JSON.parse(localStorage.getItem(LS_NOV) || '[]'); } catch(e){ novData = []; }
+  var EDAD_MENOR_ = 18; // menos de esta edad = menor
+  var lastAsisPayload = null;
+
+  function syncNovedadesFromUrl(){
+    var scriptUrl = localStorage.getItem(LS_SCRIPT_URL);
+    if (!scriptUrl) return;
+    var url = scriptUrl + (scriptUrl.indexOf('?') === -1 ? '?' : '&') + 'sheet=NovedadesAsistencia';
+    fetch(url, {cache:'no-store'}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(text){
+      if (!text || /^Hoja no encontrada/.test(text)) { novData = []; }
+      else novData = csvToObjects(text).map(function(o){
+        return { fecha: (o['fecha'] || '').toString().trim(), tipo: (o['tipo'] || '').toString().trim(), detalle: (o['detalle'] || '').toString().trim() };
+      }).filter(function(n){ return n.fecha && n.tipo; });
+      localStorage.setItem(LS_NOV, JSON.stringify(novData));
+    }).catch(function(){});
+  }
+
+  function fechaToDate_(f){
+    var m = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(f || '');
+    return m ? new Date(2000 + parseInt(m[3], 10), parseInt(m[2], 10) - 1, parseInt(m[1], 10)) : null;
+  }
+  function actOk_(f, act){
+    if (act === 'all') return true;
+    var d = fechaToDate_(f); if (!d) return false;
+    var wd = d.getDay();
+    if (act === 'other') return wd !== 0 && wd !== 3;
+    return wd === parseInt(act, 10);
+  }
+  function mkSortVal_(mk){ var p = mk.split('/'); return parseInt(p[1], 10) * 100 + parseInt(p[0], 10); }
+  var MES3_ = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+  function mkLabel_(mk){ var p = mk.split('/'); return MES3_[parseInt(p[0], 10) - 1] + ' 20' + p[1]; }
+  function fmt1_(n){ return (Math.round(n * 10) / 10).toString(); }
+
+  function computeAsis_(act, per){
+    var months = {};
+    function get(mk){ return months[mk] || (months[mk] = { mk: mk, total: 0, may: 0, men: 0, v1: 0, an: 0, ret: 0 }); }
+    state.data.forEach(function(p){
+      var edad = parseInt(p.edad, 10);
+      var menor = !isNaN(edad) && edad < EDAD_MENOR_;
+      parseAsistenciaHistorial(p.asistenciaHistorial).forEach(function(en){
+        if (en.codigo !== 'P' || !actOk_(en.fecha, act)) return;
+        var mk = monthKeyFromFecha(en.fecha); if (!mk) return;
+        var m = get(mk); m.total++; if (menor) m.men++; else m.may++;
+      });
+    });
+    var novs = novData.filter(function(n){ return actOk_(n.fecha, act); });
+    novs.forEach(function(n){
+      var mk = monthKeyFromFecha(n.fecha); if (!mk) return;
+      var m = get(mk);
+      if (n.tipo === '1ª vez') m.v1++; else if (n.tipo === 'AN') m.an++; else if (/^retorn/i.test(n.tipo)) m.ret++;
+    });
+    var now = new Date(), cy = now.getFullYear(), cm = now.getMonth() + 1;
+    var keys = Object.keys(months).filter(function(mk){
+      var p = mk.split('/'), y = 2000 + parseInt(p[1], 10), mo = parseInt(p[0], 10);
+      if (per === 'year') return y === cy;
+      if (per === 'prev') return y === cy - 1;
+      var diff = (cy - y) * 12 + (cm - mo);
+      return diff >= 0 && diff < 12;
+    }).sort(function(a, b){ return mkSortVal_(a) - mkSortVal_(b); });
+    var list = keys.map(function(k){ return months[k]; });
+    list.forEach(function(m, i){ m.var = i === 0 ? null : (list[i-1].total ? (m.total - list[i-1].total) / list[i-1].total * 100 : null); });
+    return { list: list, novs: novs.filter(function(n){ var mk = monthKeyFromFecha(n.fecha); return keys.indexOf(mk) !== -1; }) };
+  }
+
+  function asisChartSvg_(list){
+    var W = 340, H = 210, L = 34, R = 30, T = 12, B = 44;
+    var iw = W - L - R, ih = H - T - B;
+    var maxP = Math.max.apply(null, list.map(function(m){ return m.total; }).concat([1]));
+    var maxN = Math.max.apply(null, list.map(function(m){ return Math.max(m.v1, m.an, m.ret); }).concat([1]));
+    var topP = Math.ceil(maxP / 100) * 100 || 100, topN = Math.max(5, Math.ceil(maxN / 5) * 5);
+    var bw = iw / list.length, svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block;">';
+    for (var g = 0; g <= 4; g++){
+      var y = T + ih - ih * g / 4;
+      svg += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="#e6e1d3"/>' +
+        '<text x="' + (L - 4) + '" y="' + (y + 3) + '" font-size="9" text-anchor="end" fill="#6b7280">' + Math.round(topP * g / 4) + '</text>' +
+        '<text x="' + (W - R + 4) + '" y="' + (y + 3) + '" font-size="9" fill="#6b7280">' + Math.round(topN * g / 4) + '</text>';
+    }
+    list.forEach(function(m, i){
+      var h = ih * m.total / topP, x = L + i * bw + bw * 0.15;
+      svg += '<rect x="' + x + '" y="' + (T + ih - h) + '" width="' + (bw * 0.7) + '" height="' + h + '" fill="#5a7a9a" rx="2"/>';
+      var lx = L + i * bw + bw / 2, ly = H - B + 12;
+      svg += '<text transform="translate(' + lx + ',' + ly + ') rotate(-35)" font-size="9" text-anchor="end" fill="#6b7280">' + mkLabel_(m.mk).replace(' 20', ' ') + '</text>';
+    });
+    [['v1', '#3a9a5c'], ['an', '#c98a2b'], ['ret', '#a8457a']].forEach(function(sr){
+      var pts = list.map(function(m, i){ return [L + i * bw + bw / 2, T + ih - ih * m[sr[0]] / topN]; });
+      svg += '<polyline fill="none" stroke="' + sr[1] + '" stroke-width="2" points="' + pts.map(function(q){ return q[0] + ',' + q[1]; }).join(' ') + '"/>' +
+        pts.map(function(q){ return '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="2.6" fill="' + sr[1] + '"/>'; }).join('');
+    });
+    svg += '</svg>';
+    var leg = [['1ª vez', '#3a9a5c'], ['AN', '#c98a2b'], ['Retornaron', '#a8457a'], ['Presentes', '#5a7a9a']].map(function(l){
+      return '<span style="display:inline-flex;align-items:center;gap:4px;margin:0 6px;font-size:11.5px;color:var(--ink-soft);"><i style="width:12px;height:8px;background:' + l[1] + ';display:inline-block;border-radius:2px;"></i>' + l[0] + '</span>';
+    }).join('');
+    return svg + '<div style="text-align:center;margin-top:4px;">' + leg + '</div>';
+  }
+
+  function renderAsisStats_(){
+    var act = document.getElementById('asisActSelect').value;
+    var per = document.getElementById('asisPerSelect').value;
+    var r = computeAsis_(act, per), list = r.list;
+    var box = document.getElementById('asisStatsBody');
+    lastAsisPayload = null;
+    if (!list.length){
+      box.innerHTML = '<div class="empty"><b>Sin datos</b>No hay asistencia cargada para este período.</div>';
+      return;
+    }
+    var n = list.length;
+    var tot = list.reduce(function(a, m){ return a + m.total; }, 0);
+    var may = list.reduce(function(a, m){ return a + m.may; }, 0);
+    var men = list.reduce(function(a, m){ return a + m.men; }, 0);
+    var v1 = list.reduce(function(a, m){ return a + m.v1; }, 0);
+    var an = list.reduce(function(a, m){ return a + m.an; }, 0);
+    var ret = list.reduce(function(a, m){ return a + m.ret; }, 0);
+    var mx = list.slice().sort(function(a, b){ return b.total - a.total; })[0];
+    var mn = list.slice().sort(function(a, b){ return a.total - b.total; })[0];
+    var last = list[n - 1];
+    var varTxt = last.var === null ? '—' : ((last.var >= 0 ? '▲ +' : '▼ ') + fmt1_(last.var) + '%');
+    var varColor = last.var === null ? '' : (last.var >= 0 ? 'color:#3f7a5a;' : 'color:#a05050;');
+    var subt = (per === '12' ? 'Últimos 12 meses' : per === 'year' ? 'Este año' : 'Año anterior') + ' · ' + document.getElementById('asisActSelect').selectedOptions[0].textContent;
+
+    var kp = [
+      ['Total del período', tot], ['Promedio mensual', fmt1_(tot / n)],
+      ['Promedio mayores', fmt1_(may / n)], ['Promedio menores', fmt1_(men / n)],
+      ['Mes con más asistencia', mkLabel_(mx.mk) + ' (' + mx.total + ')'], ['Mes con menos asistencia', mkLabel_(mn.mk) + ' (' + mn.total + ')'],
+      ['Variación último mes', '<span style="' + varColor + '">' + varTxt + '</span>'], ['Total 1ª vez', v1],
+      ['Total AN', an], ['Total Retornaron', ret]
+    ];
+    var out = '<div class="st-kpis">' + kp.map(function(k){ return '<div class="st-kpi"><b>' + k[1] + '</b><span>' + k[0] + '</span></div>'; }).join('') + '</div>';
+    out += '<div class="st-sec">Evolución mensual</div>' + asisChartSvg_(list);
+
+    var desc = list.slice().reverse();
+    out += '<div class="st-sec">Detalle por mes</div><table class="st-tb"><tr><th>Mes</th><th style="text-align:right">Total</th><th style="text-align:right">Var.</th><th style="text-align:right">1ª vez</th><th style="text-align:right">AN</th><th style="text-align:right">Retor.</th></tr>' +
+      desc.map(function(m){
+        var vt = m.var === null ? '—' : ((m.var >= 0 ? '▲ +' : '▼ ') + fmt1_(m.var) + '%');
+        var vc = m.var === null ? '' : (m.var >= 0 ? 'color:#3f7a5a;' : 'color:#a05050;');
+        return '<tr><td>' + mkLabel_(m.mk) + '</td><td style="text-align:right"><b>' + m.total + '</b></td><td style="text-align:right;' + vc + '">' + vt + '</td><td style="text-align:right">' + m.v1 + '</td><td style="text-align:right">' + m.an + '</td><td style="text-align:right">' + m.ret + '</td></tr>';
+      }).join('') + '</table>';
+
+    var novs = r.novs.slice().sort(function(a, b){ return (fechaToDate_(b.fecha) || 0) - (fechaToDate_(a.fecha) || 0); });
+    if (novs.length){
+      out += '<details style="margin-top:12px;"><summary style="cursor:pointer;font-weight:700;font-size:13px;color:var(--navy);">Detalle de novedades (' + novs.length + ')</summary>' +
+        novs.map(function(nv){ return '<p style="margin:6px 0 0;font-size:13px;"><b>' + escapeHtml(nv.fecha) + '</b> · ' + escapeHtml(nv.tipo) + ' · ' + escapeHtml(nv.detalle) + '</p>'; }).join('') + '</details>';
+    }
+    box.innerHTML = out;
+
+    lastAsisPayload = {
+      titulo: 'Estadísticas de asistencia',
+      subtitulo: subt,
+      kpis: kp.map(function(k){ return { n: String(k[1]).replace(/<[^>]+>/g, ''), label: k[0] }; }).concat(last.var === null ? [] : []),
+      sections: [
+        { titulo: 'Detalle por mes', headers: ['Mes', 'Total', 'Var.', '1ª vez', 'AN', 'Retor.'], right: [1, 2, 3, 4, 5],
+          rows: desc.map(function(m){ return [mkLabel_(m.mk), m.total, m.var === null ? '—' : ((m.var >= 0 ? '+' : '') + fmt1_(m.var) + '%'), m.v1, m.an, m.ret]; }) }
+      ].concat(novs.length ? [{ titulo: 'Detalle de novedades', headers: ['Fecha', 'Tipo', 'Detalle'],
+          rows: novs.map(function(nv){ return [nv.fecha, nv.tipo, nv.detalle]; }) }] : [])
+    };
+  }
+
+  function openAsisStats_(){
+    syncNovedadesFromUrl();
+    renderAsisStats_();
+    document.getElementById('asisStatsOverlay').classList.add('show');
+    setTimeout(renderAsisStats_, 1500);
+  }
+  document.getElementById('asisActSelect').addEventListener('change', renderAsisStats_);
+  document.getElementById('asisPerSelect').addEventListener('change', renderAsisStats_);
+  document.getElementById('asisStatsSendBtn').addEventListener('click', function(){ sendStatsGeneric_(this, lastAsisPayload); });
+  document.getElementById('asisStatsCloseBtn').addEventListener('click', function(){ document.getElementById('asisStatsOverlay').classList.remove('show'); });
+  document.getElementById('asisStatsOverlay').addEventListener('click', function(e){ if (e.target === this) this.classList.remove('show'); });
 
   // ---------- Info Juventud: menú, comunidad del SD y estadísticas ----------
   var entryComunidad = '';
@@ -2314,6 +2537,53 @@
     if (e.target.closest('#visitaEditBtn') && entryVisita) openVisitaForm(entryVisita.tipo);
   });
 
+  // ---------- Novedades: 1ª vez / AN / Retornó ----------
+  var entryNovedades = []; // [{tipo, detalle}]
+  var novCurrentTipo = '';
+
+  function renderEntryNovedades(){
+    var block = document.getElementById('entryNovBlock');
+    block.style.display = entryMode === 'juventud' ? 'none' : 'block';
+    var box = document.getElementById('entryNovList');
+    if (!entryNovedades.length){ box.innerHTML = ''; return; }
+    box.innerHTML = entryNovedades.map(function(n, i){
+      return '<div style="display:flex;align-items:center;gap:8px;background:var(--paper);border-radius:10px;padding:8px 10px;margin-bottom:6px;">' +
+        '<span class="st-pill" style="flex:none;">' + escapeHtml(n.tipo) + '</span>' +
+        '<span style="flex:1;font-size:13.5px;min-width:0;word-break:break-word;">' + escapeHtml(n.detalle) + '</span>' +
+        '<button type="button" class="nov-del" data-i="' + i + '" aria-label="Quitar" style="border:none;background:transparent;font-size:20px;line-height:1;color:var(--ink-soft);cursor:pointer;">&times;</button>' +
+      '</div>';
+    }).join('');
+  }
+  function openNovForm(tipo){
+    novCurrentTipo = tipo;
+    document.getElementById('novFormTitle').textContent = tipo === 'AN' ? 'AN · Alma nueva' : tipo;
+    document.getElementById('novDetalleInput').value = '';
+    document.getElementById('novFormMsg').style.display = 'none';
+    document.getElementById('novFormOverlay').classList.add('show');
+    setTimeout(function(){ document.getElementById('novDetalleInput').focus(); }, 50);
+  }
+  function saveNovForm(){
+    var v = document.getElementById('novDetalleInput').value.trim();
+    if (!v){
+      var m = document.getElementById('novFormMsg');
+      m.textContent = 'Escribí un nombre o un comentario.'; m.style.display = 'block'; return;
+    }
+    entryNovedades.push({ tipo: novCurrentTipo, detalle: v });
+    document.getElementById('novFormOverlay').classList.remove('show');
+    renderEntryNovedades();
+  }
+  document.getElementById('entryNovBtns').addEventListener('click', function(e){
+    var b = e.target.closest('.nov-add'); if (b) openNovForm(b.getAttribute('data-tipo'));
+  });
+  document.getElementById('entryNovList').addEventListener('click', function(e){
+    var d = e.target.closest('.nov-del'); if (!d) return;
+    entryNovedades.splice(parseInt(d.getAttribute('data-i'), 10), 1);
+    renderEntryNovedades();
+  });
+  document.getElementById('novCloseBtn').addEventListener('click', function(){ document.getElementById('novFormOverlay').classList.remove('show'); });
+  document.getElementById('novSaveBtn').addEventListener('click', saveNovForm);
+  document.getElementById('novDetalleInput').addEventListener('keydown', function(e){ if (e.key === 'Enter'){ e.preventDefault(); saveNovForm(); } });
+
   var entryTipoKey = 'sd';            // sd | navidad | difuntos | agradecimiento
   var entryDateKind = 'sunday';
   var entryNavidadConfirmed = false;  // Navidad exige tocar/cargar la fecha
@@ -2440,7 +2710,7 @@
 
   function openEntryOverlay(mode){
     entryMode = mode === 'juventud' ? 'juventud' : 'general';
-    entryTipoKey = 'sd'; entryNavidadConfirmed = false; entryVisita = null; entryComunidad = '';
+    entryTipoKey = 'sd'; entryNavidadConfirmed = false; entryVisita = null; entryComunidad = ''; entryNovedades = [];
     document.getElementById('entryOverlayTitle').textContent = entryMode === 'juventud'
       ? 'Juventud · Carga de asistencia'
       : 'Asistencia Comunidad';
@@ -2455,6 +2725,7 @@
     entrySessionSaves = [];
     renderEntryVisitaInfo();
     renderEntryComunidadInfo();
+    renderEntryNovedades();
     document.getElementById('entryOverlay').classList.add('show');
     if (entryMode === 'general'){
       document.getElementById('visitaChoiceOverlay').classList.add('show');
@@ -2504,6 +2775,7 @@
         label: (entryMode === 'juventud' ? '' : (entrySelectedDate.tipo || '')) || entrySelectedDate.label || '',
         comentario: entrySelectedDate.comentario || '',
         visita: (entryMode === 'general' && entryVisita) ? entryVisita : null,
+        novedades: entryMode === 'general' ? entryNovedades : [],
         comunidad: entryMode === 'juventud' ? entryComunidad : ''
       })
     }).then(function(r){ return r.json(); }).then(function(res){
@@ -2788,7 +3060,8 @@
           '<button type="button" class="home-tile" id="openStatsBtn">' + HOME_ICONS_.chart + '<span>Estadísticas<br>Comunidad</span></button>' +
           '<button type="button" class="home-tile" id="openVaeBtn">' + HOME_ICONS_.house + '<span>VAE</span></button>' +
           '<button type="button" class="home-tile" id="openEntryJuventudBtn">' + HOME_ICONS_.users + '<span>Juventud</span></button>' +
-          '<button type="button" class="home-tile" id="openDirBtn" style="grid-column:1/-1;">' + HOME_ICONS_.book + '<span>Directorio direcciones</span></button>' +
+          '<button type="button" class="home-tile" id="openAsisStatsBtn">' + HOME_ICONS_.chart + '<span>Estadísticas<br>Asistencia</span></button>' +
+          '<button type="button" class="home-tile" id="openDirBtn">' + HOME_ICONS_.book + '<span>Directorio direcciones</span></button>' +
         '</div>' +
         renderActiveDateTotal() + renderBirthdaysCard() + renderCongregationSummary() + renderYearSummary();
       return;
