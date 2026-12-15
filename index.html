@@ -886,6 +886,27 @@
   </div>
 </div>
 
+<div class="overlay" id="edadOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2>Listado por edad</h2>
+    <p class="help-text" style="margin:0 0 10px;">Poné una edad mínima y una máxima y te traigo a todas las personas dentro de ese rango.</p>
+    <div style="display:flex;gap:10px;align-items:flex-end;margin-bottom:10px;">
+      <div style="flex:1;"><label style="display:block;font-size:11px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px;">Edad mínima</label>
+        <input type="number" id="edadMin" inputmode="numeric" min="0" max="120" placeholder="0" style="display:block;width:100%;box-sizing:border-box;font-size:17px;font-weight:700;"></div>
+      <div style="padding-bottom:12px;color:var(--ink-soft);">a</div>
+      <div style="flex:1;"><label style="display:block;font-size:11px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px;">Edad máxima</label>
+        <input type="number" id="edadMax" inputmode="numeric" min="0" max="120" placeholder="120" style="display:block;width:100%;box-sizing:border-box;font-size:17px;font-weight:700;"></div>
+    </div>
+    <div id="edadChips" class="st-pills"></div>
+    <div id="edadBody"></div>
+    <div class="divider"></div>
+    <button class="btn btn-primary" id="edadSendBtn">Enviar por mail</button>
+    <button class="btn btn-outline" id="edadExportBtn" style="margin-top:10px;">Exportar</button>
+    <button class="btn btn-outline" id="edadCloseBtn" style="margin-top:10px;">Cerrar</button>
+  </div>
+</div>
+
 <div class="overlay" id="segNoteOverlay">
   <div class="sheet" style="max-width:360px;">
     <h2 id="segNoteTitle" style="font-size:18px;">Nota</h2>
@@ -1954,6 +1975,7 @@
     if (openEntry){ openEntryOverlay('general'); return; }
     var openEntryJuv = e.target.closest('#openEntryJuventudBtn');
     if (openEntryJuv){ document.getElementById('juvMenuOverlay').classList.add('show'); return; }
+    if (e.target.closest('#openEdadBtn')){ openEdad_(); return; }
     if (e.target.closest('#openAusBtn')){ openAus_(); return; }
     if (e.target.closest('#openNovBtn')){ openNov_(); return; }
     var openAsisStats = e.target.closest('#openAsisStatsBtn');
@@ -2525,6 +2547,85 @@
   document.getElementById('novExportBtn').addEventListener('click', function(){ openExport_(lastNovPayload); });
   document.getElementById('novCloseBtn').addEventListener('click', function(){ document.getElementById('novOverlay').classList.remove('show'); });
   document.getElementById('novOverlay').addEventListener('click', function(e){ if (e.target === this) this.classList.remove('show'); });
+
+  // ======================= LISTADO POR EDAD =======================
+  var EDAD_RANGOS_ = [['Niños 0–12', 0, 12], ['Adolescentes 13–17', 13, 17], ['Jóvenes 18–29', 18, 29], ['Adultos 30–59', 30, 59], ['Mayores 60+', 60, 120]];
+  var edadSort = 'edad';
+  var lastEdadPayload = null;
+  function ageOf_(p){
+    var bd = parseBirthDate(p.fechaNacimiento);
+    if (bd){
+      var now = new Date(), a = now.getFullYear() - bd.year;
+      if (now.getMonth() + 1 < bd.month || (now.getMonth() + 1 === bd.month && now.getDate() < bd.day)) a--;
+      if (a >= 0 && a < 130) return a;
+    }
+    var e = parseInt(p.edad, 10);
+    return isNaN(e) ? null : e;
+  }
+  function renderEdadChips_(){
+    var mn = document.getElementById('edadMin').value, mx = document.getElementById('edadMax').value;
+    document.getElementById('edadChips').innerHTML = EDAD_RANGOS_.map(function(r){
+      var on = String(r[1]) === mn && String(r[2]) === mx;
+      return '<button type="button" class="st-pill' + (on ? ' active' : '') + '" data-min="' + r[1] + '" data-max="' + r[2] + '">' + r[0] + '</button>';
+    }).join('') + '<button type="button" class="st-pill' + (edadSort === 'apellido' ? ' active' : '') + '" data-sort="1" style="margin-left:auto;">Orden: ' + (edadSort === 'edad' ? 'edad' : 'apellido') + '</button>';
+  }
+  function renderEdad_(){
+    var box = document.getElementById('edadBody');
+    var mnRaw = document.getElementById('edadMin').value, mxRaw = document.getElementById('edadMax').value;
+    lastEdadPayload = null;
+    renderEdadChips_();
+    if (mnRaw === '' && mxRaw === ''){ box.innerHTML = '<div class="empty"><b>Elegí un rango</b>Escribí una edad mínima y/o máxima, o tocá uno de los rangos de arriba.</div>'; return; }
+    var mn = mnRaw === '' ? 0 : parseInt(mnRaw, 10), mx = mxRaw === '' ? 130 : parseInt(mxRaw, 10);
+    if (mn > mx){ box.innerHTML = '<div class="empty"><b>Rango inválido</b>La edad mínima no puede ser mayor que la máxima.</div>'; return; }
+    var found = [], sinEdad = 0;
+    state.data.forEach(function(p){
+      var a = ageOf_(p);
+      if (a === null){ sinEdad++; return; }
+      if (a >= mn && a <= mx) found.push({ p: p, a: a });
+    });
+    found.sort(function(x, y){
+      if (edadSort === 'apellido') return x.p.nombreApellido.localeCompare(y.p.nombreApellido);
+      return x.a - y.a || x.p.nombreApellido.localeCompare(y.p.nombreApellido);
+    });
+    var label = mnRaw === '' ? 'Hasta ' + mx + ' años' : (mxRaw === '' ? mn + ' años o más' : 'De ' + mn + ' a ' + mx + ' años');
+    var out = '<div class="st-kpis"><div class="st-kpi"><b>' + found.length + '</b><span>' + escapeHtml(label) + '</span></div></div>';
+    if (!found.length) out += '<div class="empty"><b>Sin resultados</b>No hay personas en este rango.</div>';
+    out += found.map(function(x){
+      var p = x.p, cel = (p.celular || '').trim(), fijo = (p.telefonoFijo || '').trim(), dir = (p.direccion || '').trim();
+      var tel = cel ? '<a href="tel:+' + digits_(cel) + '" style="color:inherit;font-weight:600;text-decoration:none;">' + escapeHtml(cel) + '</a>' + (fijo ? ' <span style="color:var(--ink-soft);">· Fijo: ' + escapeHtml(fijo) + '</span>' : '')
+        : (fijo ? '<span style="font-weight:600;">' + escapeHtml(fijo) + '</span> <span style="color:var(--ink-soft);">(fijo)</span>' : '<span style="color:#a05050;font-weight:600;">Sin teléfono</span>');
+      return '<div class="st-kpi" style="margin-bottom:8px;">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;"><div style="font-weight:700;font-size:14.5px;">' + escapeHtml(p.nombreApellido) + '</div>' +
+        '<span class="seg-tag" style="background:#eef4fa;color:var(--navy);white-space:nowrap;">' + x.a + ' años</span></div>' +
+        '<div style="font-size:13px;margin-top:4px;">📞 ' + tel + '</div>' +
+        '<div style="font-size:13px;margin-top:3px;">📍 ' + (dir ? '<span style="font-weight:600;">' + escapeHtml(dir) + '</span>' : '<span style="color:#a05050;font-weight:600;">Sin dirección</span>') + '</div></div>';
+    }).join('');
+    if (sinEdad) out += '<p class="help-text" style="margin-top:6px;">' + sinEdad + (sinEdad === 1 ? ' persona no tiene' : ' personas no tienen') + ' edad ni fecha de nacimiento cargada y no entra' + (sinEdad === 1 ? '' : 'n') + ' en el listado.</p>';
+    box.innerHTML = out;
+    lastEdadPayload = {
+      titulo: 'Listado por edad', subtitulo: label,
+      kpis: [{ n: found.length, label: 'Personas' }],
+      sections: [{ titulo: 'Personas', headers: ['Nombre', 'Edad', 'Teléfono', 'Dirección'], right: [1],
+        rows: found.map(function(x){ var p = x.p; return [p.nombreApellido, x.a, [p.celular, p.telefonoFijo ? 'Fijo: ' + p.telefonoFijo : ''].filter(Boolean).join(' · ') || 'Sin teléfono', p.direccion || 'Sin dirección']; }) }]
+    };
+  }
+  function openEdad_(){
+    renderEdad_();
+    document.getElementById('edadOverlay').classList.add('show');
+  }
+  document.getElementById('edadMin').addEventListener('input', renderEdad_);
+  document.getElementById('edadMax').addEventListener('input', renderEdad_);
+  document.getElementById('edadChips').addEventListener('click', function(e){
+    var b = e.target.closest('.st-pill'); if (!b) return;
+    if (b.getAttribute('data-sort')){ edadSort = edadSort === 'edad' ? 'apellido' : 'edad'; renderEdad_(); return; }
+    document.getElementById('edadMin').value = b.getAttribute('data-min');
+    document.getElementById('edadMax').value = b.getAttribute('data-max');
+    renderEdad_();
+  });
+  document.getElementById('edadSendBtn').addEventListener('click', function(){ sendStatsGeneric_(this, lastEdadPayload); });
+  document.getElementById('edadExportBtn').addEventListener('click', function(){ openExport_(lastEdadPayload); });
+  document.getElementById('edadCloseBtn').addEventListener('click', function(){ document.getElementById('edadOverlay').classList.remove('show'); });
+  document.getElementById('edadOverlay').addEventListener('click', function(e){ if (e.target === this) this.classList.remove('show'); });
 
   // ======================= COMPARAR AÑOS =======================
   function cmpChartSvg_(rows, yc, yp){
@@ -3616,10 +3717,11 @@
     if (!state.dirMode){
       countLine.textContent = state.data.length + ' almas en el directorio';
       container.innerHTML = '<div class="home-tiles">' +
-          '<button type="button" class="home-tile primary" id="openEntryBtn">' + HOME_ICONS_.clip + '<span>Asistencia</span></button>' +
+          '<button type="button" class="home-tile primary" id="openEntryBtn" style="grid-column:1/-1;">' + HOME_ICONS_.clip + '<span>Asistencia</span></button>' +
           '<button type="button" class="home-tile" id="openVaeBtn">' + HOME_ICONS_.house + '<span>VAE</span></button>' +
           '<button type="button" class="home-tile" id="openEntryJuventudBtn">' + HOME_ICONS_.users + '<span>Juventud</span></button>' +
           '<button type="button" class="home-tile" id="openDirBtn">' + HOME_ICONS_.book + '<span>Directorio<br>direcciones</span></button>' +
+          '<button type="button" class="home-tile" id="openEdadBtn">' + HOME_ICONS_.users + '<span>Listado<br>por edad</span></button>' +
           '<button type="button" class="home-tile" id="openAusBtn">' + HOME_ICONS_.users + '<span>Ausencias<br>seguidas</span></button>' +
           '<button type="button" class="home-tile" id="openNovBtn">' + HOME_ICONS_.book + '<span>Seguimiento<br>novedades</span></button>' +
           '<button type="button" class="home-tile" id="openAsisStatsBtn">' + HOME_ICONS_.chart + '<span>Estadísticas<br>Asistencia</span></button>' +
