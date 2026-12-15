@@ -2597,7 +2597,8 @@
       return '<div class="st-kpi" style="margin-bottom:8px;">' +
         '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;"><div style="font-weight:700;font-size:14.5px;">' + escapeHtml(p.nombreApellido) + '</div>' +
         '<span class="seg-tag" style="background:#eef4fa;color:var(--navy);white-space:nowrap;">' + x.a + ' años</span></div>' +
-        '<div style="font-size:13px;margin-top:4px;">📞 ' + tel + '</div>' +
+        '<div style="font-size:13px;margin-top:4px;">🎂 ' + (p.fechaNacimiento ? '<span style="font-weight:600;">' + escapeHtml(p.fechaNacimiento.replace(/\./g, '/')) + '</span>' : '<span style="color:#a05050;font-weight:600;">Sin fecha de nacimiento</span>') + '</div>' +
+        '<div style="font-size:13px;margin-top:3px;">📞 ' + tel + '</div>' +
         '<div style="font-size:13px;margin-top:3px;">📍 ' + (dir ? '<span style="font-weight:600;">' + escapeHtml(dir) + '</span>' : '<span style="color:#a05050;font-weight:600;">Sin dirección</span>') + '</div></div>';
     }).join('');
     if (sinEdad) out += '<p class="help-text" style="margin-top:6px;">' + sinEdad + (sinEdad === 1 ? ' persona no tiene' : ' personas no tienen') + ' edad ni fecha de nacimiento cargada y no entra' + (sinEdad === 1 ? '' : 'n') + ' en el listado.</p>';
@@ -2605,8 +2606,8 @@
     lastEdadPayload = {
       titulo: 'Listado por edad', subtitulo: label,
       kpis: [{ n: found.length, label: 'Personas' }],
-      sections: [{ titulo: 'Personas', headers: ['Nombre', 'Edad', 'Teléfono', 'Dirección'], right: [1],
-        rows: found.map(function(x){ var p = x.p; return [p.nombreApellido, x.a, [p.celular, p.telefonoFijo ? 'Fijo: ' + p.telefonoFijo : ''].filter(Boolean).join(' · ') || 'Sin teléfono', p.direccion || 'Sin dirección']; }) }]
+      sections: [{ titulo: 'Personas', headers: ['Nombre', 'Edad', 'Nacimiento', 'Teléfono', 'Dirección'], right: [1],
+        rows: found.map(function(x){ var p = x.p; return [p.nombreApellido, x.a, (p.fechaNacimiento || '').replace(/\./g, '/'), [p.celular, p.telefonoFijo ? 'Fijo: ' + p.telefonoFijo : ''].filter(Boolean).join(' · ') || 'Sin teléfono', p.direccion || 'Sin dirección']; }) }]
     };
   }
   function openEdad_(){
