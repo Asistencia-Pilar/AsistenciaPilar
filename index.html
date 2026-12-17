@@ -263,6 +263,13 @@
   .a-btn{flex:1;display:block;text-align:center;text-decoration:none;border:1px solid var(--navy);color:var(--navy);background:#fff;border-radius:10px;padding:9px 6px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;}
   .a-btn.pri{background:var(--navy);color:#fff;text-shadow:0 0 2px #000;}
   .seg-tag{display:inline-block;font-size:11px;font-weight:700;border-radius:20px;padding:3px 9px;}
+  .sv-chip{display:inline-flex;align-items:center;gap:6px;background:var(--navy);color:#fff;font-weight:700;font-size:12.5px;border-radius:20px;padding:6px 8px 6px 12px;text-shadow:0 0 2px #000;margin:0 6px 6px 0;border:none;font-family:inherit;cursor:pointer;}
+  .sv-chip.man{background:#c98a2b;}
+  .sv-chip i{font-style:normal;font-size:16px;line-height:1;opacity:.9;}
+  .sv-row{display:flex;justify-content:space-between;align-items:center;padding:11px 14px;border-bottom:1px solid #f0ece0;font-size:14px;cursor:pointer;background:#fff;}
+  .sv-row:last-child{border-bottom:none;}
+  .sv-row.on{background:#eef4fa;}
+  .sv-row em{font-style:normal;color:var(--navy);font-weight:700;font-size:12px;}
   .nov-add{background:#fff!important;border:1px solid var(--navy)!important;color:var(--navy)!important;font-weight:700;padding:8px 12px;border-radius:20px;cursor:pointer;}
   .entry-chip{
     padding:6px 11px;border-radius:20px;background:var(--paper);color:var(--ink-soft);
@@ -635,6 +642,13 @@
     <div id="entryVisitaInfo" class="vae-sel-card" style="display:none;"></div>
     <div id="entryComunidadInfo" class="vae-sel-card" style="display:none;"></div>
 
+    <div class="field-block" id="entryJuvSiervosBlock" style="display:none;">
+      <label>Siervos que acompañaron <span style="text-transform:none;font-weight:600;">(opcional)</span></label>
+      <div id="entryJuvSiervosChips" style="margin-top:6px;"></div>
+      <p class="help-text" id="entryJuvSiervosCount" style="margin:0 0 6px;"></p>
+      <button type="button" class="btn btn-outline" id="juvSiervosOpenBtn">+ Agregar siervo</button>
+    </div>
+
     <div class="field-block" id="entryNovBlock">
       <label>Novedades de la fecha</label>
       <div class="entry-chips-row" id="entryNovBtns">
@@ -909,6 +923,26 @@
     <button class="btn btn-primary" id="edadSendBtn">Enviar por mail</button>
     <button class="btn btn-outline" id="edadExportBtn" style="margin-top:10px;">Exportar</button>
     <button class="btn btn-outline" id="edadCloseBtn" style="margin-top:10px;">Cerrar</button>
+  </div>
+</div>
+
+<div class="overlay" id="juvSiervosOverlay">
+  <div class="sheet" style="max-width:400px;">
+    <div class="sheet-handle"></div>
+    <h2>Siervos que acompañaron</h2>
+    <p class="help-text" style="margin:0 0 10px;">Elegí de la lista o escribí un nombre a mano si no figura.</p>
+    <input type="text" id="juvSiervosSearch" placeholder="Buscar siervo…" autocomplete="off" style="display:block;width:100%;box-sizing:border-box;">
+    <div id="juvSiervosList" style="margin-top:8px;border:1px solid var(--line);border-radius:12px;overflow:hidden;max-height:210px;overflow-y:auto;"></div>
+    <div class="st-sec">¿No está en la lista? Agregalo a mano</div>
+    <div style="display:flex;gap:8px;">
+      <input type="text" id="juvSiervosExtra" placeholder="Nombre del siervo" autocomplete="off" style="flex:1;min-width:0;">
+      <button type="button" class="btn btn-outline" id="juvSiervosExtraBtn" style="width:auto;padding:0 16px;">Agregar</button>
+    </div>
+    <div class="st-sec">Elegidos</div>
+    <div id="juvSiervosChosenBox"></div>
+    <div class="divider"></div>
+    <button class="btn btn-primary" id="juvSiervosDoneBtn">Listo</button>
+    <button class="btn btn-outline" id="juvSiervosCancelBtn" style="margin-top:10px;">Cancelar</button>
   </div>
 </div>
 
@@ -2788,6 +2822,81 @@
   document.getElementById('juvExportBtn').addEventListener('click', function(){ openExport_(lastJuvPayload); });
   document.getElementById('vaeExportBtn').addEventListener('click', function(){ openExport_(lastVaePayload); });
 
+  // ---------- Siervos que acompañaron (Juventud) ----------
+  var entryJuvSiervos = [];   // nombres elegidos para esta carga
+  var juvExtraNames = [];     // agregados a mano (solo esta carga)
+  var juvSiervosTemp = {};    // selección mientras el selector está abierto
+
+  function juvAllNames_(){ return vaeSiervosList.concat(juvExtraNames); }
+  function renderEntryJuvSiervos(){
+    var block = document.getElementById('entryJuvSiervosBlock');
+    block.style.display = entryMode === 'juventud' ? 'block' : 'none';
+    var chips = document.getElementById('entryJuvSiervosChips');
+    chips.innerHTML = entryJuvSiervos.map(function(n, i){
+      var man = vaeSiervosList.filter(function(x){ return normalize(x) === normalize(n); }).length === 0;
+      return '<button type="button" class="sv-chip' + (man ? ' man' : '') + '" data-i="' + i + '">' + escapeHtml(n) + (man ? ' (a mano)' : '') + ' <i>&times;</i></button>';
+    }).join('');
+    document.getElementById('entryJuvSiervosCount').textContent = entryJuvSiervos.length
+      ? entryJuvSiervos.length + (entryJuvSiervos.length === 1 ? ' siervo seleccionado' : ' siervos seleccionados') : 'Ninguno seleccionado todavía';
+    document.getElementById('juvSiervosOpenBtn').textContent = entryJuvSiervos.length ? '+ Agregar o cambiar siervos' : '+ Agregar siervo';
+  }
+  document.getElementById('entryJuvSiervosChips').addEventListener('click', function(e){
+    var c = e.target.closest('.sv-chip'); if (!c) return;
+    entryJuvSiervos.splice(parseInt(c.getAttribute('data-i'), 10), 1);
+    renderEntryJuvSiervos();
+  });
+
+  function renderJuvSiervosPicker_(){
+    var q = normalize(document.getElementById('juvSiervosSearch').value);
+    var names = juvAllNames_().filter(function(n){ return !q || normalize(n).indexOf(q) !== -1; });
+    var box = document.getElementById('juvSiervosList');
+    if (!juvAllNames_().length) box.innerHTML = '<div class="sv-row" style="cursor:default;color:var(--ink-soft);">No hay siervos cargados en la hoja SiervosVAE. Agregá uno a mano.</div>';
+    else if (!names.length) box.innerHTML = '<div class="sv-row" style="cursor:default;color:var(--ink-soft);">Sin coincidencias. Podés agregarlo a mano abajo.</div>';
+    else box.innerHTML = names.map(function(n){
+      var on = !!juvSiervosTemp[n];
+      return '<div class="sv-row' + (on ? ' on' : '') + '" data-n="' + escapeHtml(n) + '"><span>' + escapeHtml(n) + '</span><em>' + (on ? '✓ Elegido' : '+ Agregar') + '</em></div>';
+    }).join('');
+    var chosen = Object.keys(juvSiervosTemp).filter(function(n){ return juvSiervosTemp[n]; });
+    document.getElementById('juvSiervosChosenBox').innerHTML = chosen.length
+      ? chosen.map(function(n){ return '<button type="button" class="sv-chip" data-n="' + escapeHtml(n) + '">' + escapeHtml(n) + ' <i>&times;</i></button>'; }).join('')
+      : '<p class="help-text">Todavía no elegiste ninguno.</p>';
+    document.getElementById('juvSiervosDoneBtn').textContent = 'Listo' + (chosen.length ? ' (' + chosen.length + ')' : '');
+  }
+  function openJuvSiervosPicker_(){
+    juvSiervosTemp = {};
+    entryJuvSiervos.forEach(function(n){ juvSiervosTemp[n] = true; if (juvAllNames_().indexOf(n) === -1) juvExtraNames.push(n); });
+    document.getElementById('juvSiervosSearch').value = '';
+    document.getElementById('juvSiervosExtra').value = '';
+    renderJuvSiervosPicker_();
+    document.getElementById('juvSiervosOverlay').classList.add('show');
+    loadVaeSiervos().then(renderJuvSiervosPicker_);
+  }
+  document.getElementById('juvSiervosOpenBtn').addEventListener('click', openJuvSiervosPicker_);
+  document.getElementById('juvSiervosSearch').addEventListener('input', renderJuvSiervosPicker_);
+  document.getElementById('juvSiervosList').addEventListener('click', function(e){
+    var r = e.target.closest('.sv-row'); if (!r || !r.getAttribute('data-n')) return;
+    var n = r.getAttribute('data-n'); juvSiervosTemp[n] = !juvSiervosTemp[n]; renderJuvSiervosPicker_();
+  });
+  document.getElementById('juvSiervosChosenBox').addEventListener('click', function(e){
+    var c = e.target.closest('.sv-chip'); if (!c) return;
+    juvSiervosTemp[c.getAttribute('data-n')] = false; renderJuvSiervosPicker_();
+  });
+  function addJuvExtra_(){
+    var inp = document.getElementById('juvSiervosExtra');
+    var name = inp.value.replace(/\s+/g, ' ').trim(); if (!name) return;
+    var ex = juvAllNames_().filter(function(n){ return normalize(n) === normalize(name); })[0];
+    if (ex) juvSiervosTemp[ex] = true; else { juvExtraNames.push(name); juvSiervosTemp[name] = true; }
+    inp.value = ''; renderJuvSiervosPicker_();
+  }
+  document.getElementById('juvSiervosExtraBtn').addEventListener('click', addJuvExtra_);
+  document.getElementById('juvSiervosExtra').addEventListener('keydown', function(e){ if (e.key === 'Enter'){ e.preventDefault(); addJuvExtra_(); } });
+  document.getElementById('juvSiervosDoneBtn').addEventListener('click', function(){
+    entryJuvSiervos = Object.keys(juvSiervosTemp).filter(function(n){ return juvSiervosTemp[n]; });
+    document.getElementById('juvSiervosOverlay').classList.remove('show');
+    renderEntryJuvSiervos();
+  });
+  document.getElementById('juvSiervosCancelBtn').addEventListener('click', function(){ document.getElementById('juvSiervosOverlay').classList.remove('show'); });
+
   // ---------- Info Juventud: menú, comunidad del SD y estadísticas ----------
   var entryComunidad = '';
 
@@ -2861,7 +2970,8 @@
         apellido: (o['apellido'] || '').toString().trim(),
         nombre: (o['nombre'] || '').toString().trim(),
         codigo: (o['codigo'] || '').toString().trim().toUpperCase(),
-        comunidad: (o['comunidad'] || '').toString().trim()
+        comunidad: (o['comunidad'] || '').toString().trim(),
+        siervos: (o['siervos'] || '').toString().trim()
       };
     }).filter(function(r){ return r.fecha && r.codigo; });
   }
@@ -2912,11 +3022,12 @@
     }
     var byDate = {};
     rows.forEach(function(r){
-      byDate[r.fecha] = byDate[r.fecha] || { fecha: r.fecha, p: 0, a: 0, otros: 0, comunidad: '' };
+      byDate[r.fecha] = byDate[r.fecha] || { fecha: r.fecha, p: 0, a: 0, otros: 0, comunidad: '', siervos: '' };
       if (r.codigo === 'P') byDate[r.fecha].p++;
       else if (r.codigo === 'A') byDate[r.fecha].a++;
       else byDate[r.fecha].otros++;
       if (r.comunidad) byDate[r.fecha].comunidad = r.comunidad;
+      if (r.siervos) byDate[r.fecha].siervos = r.siervos;
     });
     var fechas = Object.keys(byDate).map(function(k){ return byDate[k]; })
       .sort(function(x, y){ return parseHistDate_(y.fecha) - parseHistDate_(x.fecha); });
@@ -2937,6 +3048,12 @@
     fechas.forEach(function(f){ if (f.comunidad) comMap[f.comunidad] = (comMap[f.comunidad] || 0) + 1; });
     var comunidades = Object.keys(comMap).map(function(k){ return { c: k, n: comMap[k] }; }).sort(function(a, b){ return b.n - a.n; });
 
+    var svMap = {};
+    fechas.forEach(function(f){
+      if (!f.siervos) return;
+      f.siervos.split(',').forEach(function(n){ n = n.trim(); if (n) svMap[n] = (svMap[n] || 0) + 1; });
+    });
+    var siervosRank = Object.keys(svMap).map(function(k){ return { n: k, c: svMap[k] }; }).sort(function(a, b){ return b.c - a.c || a.n.localeCompare(b.n); });
     lastJuvPayload = {
       titulo: 'Estadísticas de Juventud',
       subtitulo: juvYear + (juvMonth !== 'all' ? ' · ' + MESES_ES_[parseInt(juvMonth, 10) - 1] : ' · Todo el año'),
@@ -2948,6 +3065,8 @@
           rows: ranking.map(function(r){ return [r.nombre, r.p + ' de ' + r.total]; }) }
       ].concat(comunidades.length ? [{ titulo: 'Comunidad del Servicio Divino', headers: ['Comunidad', 'Veces'], right: [1],
           rows: comunidades.map(function(c){ return [c.c, c.n]; }) }] : [])
+       .concat(siervosRank.length ? [{ titulo: 'Siervos que acompañaron', headers: ['Siervo', 'Veces'], right: [1],
+          rows: siervosRank.map(function(x){ return [x.n, x.c]; }) }] : [])
     };
     var out = '<div class="st-kpis">' +
       '<div class="st-kpi"><b>' + fechas.length + '</b><span>Fechas cargadas</span></div>' +
@@ -2965,6 +3084,10 @@
     if (comunidades.length){
       out += '<p class="st-sec">Comunidad del Servicio Divino</p><table class="st-tb">' +
         comunidades.map(function(c){ return '<tr><td>' + escapeHtml(c.c) + '</td><td class="n">' + c.n + '</td></tr>'; }).join('') + '</table>';
+    }
+    if (siervosRank.length){
+      out += '<p class="st-sec">Siervos que acompañaron</p><table class="st-tb"><tr><th>Siervo</th><th class="n">Veces</th></tr>' +
+        siervosRank.map(function(x){ return '<tr><td>' + escapeHtml(x.n) + '</td><td class="n">' + x.c + '</td></tr>'; }).join('') + '</table>';
     }
     box.innerHTML = out;
   }
@@ -3381,7 +3504,7 @@
 
   function openEntryOverlay(mode){
     entryMode = mode === 'juventud' ? 'juventud' : 'general';
-    entryTipoKey = 'sd'; entryNavidadConfirmed = false; entryVisita = null; entryComunidad = ''; entryNovedades = [];
+    entryTipoKey = 'sd'; entryNavidadConfirmed = false; entryVisita = null; entryComunidad = ''; entryNovedades = []; entryJuvSiervos = []; juvExtraNames = [];
     document.getElementById('entryOverlayTitle').textContent = entryMode === 'juventud'
       ? 'Juventud · Carga de asistencia'
       : 'Asistencia Comunidad';
@@ -3397,6 +3520,8 @@
     renderEntryVisitaInfo();
     renderEntryComunidadInfo();
     renderEntryNovedades();
+    renderEntryJuvSiervos();
+    loadVaeSiervos();
     document.getElementById('entryOverlay').classList.add('show');
     if (entryMode === 'general'){
       document.getElementById('visitaChoiceOverlay').classList.add('show');
@@ -3447,7 +3572,8 @@
         comentario: entrySelectedDate.comentario || '',
         visita: (entryMode === 'general' && entryVisita) ? entryVisita : null,
         novedades: entryMode === 'general' ? entryNovedades : [],
-        comunidad: entryMode === 'juventud' ? entryComunidad : ''
+        comunidad: entryMode === 'juventud' ? entryComunidad : '',
+        siervos: entryMode === 'juventud' ? entryJuvSiervos : []
       })
     }).then(function(r){ return r.json(); }).then(function(res){
       btn.disabled = false;
@@ -3588,7 +3714,8 @@
       body: JSON.stringify({
         action: entryMode === 'juventud' ? 'saveAsistenciaJuventud' : 'saveAsistencia',
         fecha: fecha, comentario: comentario, entries: entries,
-        comunidad: entryMode === 'juventud' ? entryComunidad : ''
+        comunidad: entryMode === 'juventud' ? entryComunidad : '',
+        siervos: entryMode === 'juventud' ? entryJuvSiervos : []
       })
     }).then(function(r){ return r.json(); }).then(function(res){
       btn.disabled = false;
